@@ -1,22 +1,38 @@
 import os
-from fastapi import FastAPI
+import time
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from app.config import settings
 from app.database import engine, Base
 from app.routers import auth, orders, tickets, refunds, escalations, chat
+from app.logger import security_logger
 
 # Create tables if not already created
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description="Full-stack AI-assisted customer support & refund platform with DevSecOps guardrails.",
+    description="Full-stack AI-assisted customer support & refund platform with DevSecOps guardrails and PII protection.",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc"
 )
+
+# Structured Privacy-Safe Request Logging Middleware
+@app.middleware("http")
+async def privacy_audit_middleware(request: Request, call_next):
+    start_time = time.time()
+    response = await call_next(request)
+    duration_ms = round((time.time() - start_time) * 1000, 2)
+    security_logger.info("http_request", f"{request.method} {request.url.path} -> {response.status_code}", {
+        "method": request.method,
+        "path": request.url.path,
+        "status_code": response.status_code,
+        "duration_ms": duration_ms
+    })
+    return response
 
 # Configure CORS for local development and frontend access
 app.add_middleware(

@@ -7,6 +7,8 @@ from app.database import get_db
 from app.models import Ticket, Message, Order, User, UserRole, TicketStatus, SenderType
 from app.schemas import TicketCreate, TicketResponse, TicketStatusUpdate, MessageCreate, MessageResponse
 from app.auth import get_current_user
+from app.pii import redact_pii, mask_name
+from app.logger import security_logger
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
@@ -24,13 +26,16 @@ def create_ticket(
         if current_user.role == UserRole.CUSTOMER.value and order.customer_id != current_user.id:
             raise HTTPException(status_code=403, detail="Cannot create ticket for an order that belongs to another customer.")
 
+    safe_subject = redact_pii(ticket_in.subject)
+    safe_description = redact_pii(ticket_in.description)
+
     ticket_id = f"TCK-{uuid.uuid4().hex[:6].upper()}"
     new_ticket = Ticket(
         id=ticket_id,
         customer_id=current_user.id,
         order_id=ticket_in.order_id,
-        subject=ticket_in.subject,
-        description=ticket_in.description,
+        subject=safe_subject,
+        description=safe_description,
         category=ticket_in.category or "General Support",
         status=TicketStatus.OPEN.value,
         priority=ticket_in.priority or "medium"
@@ -38,22 +43,23 @@ def create_ticket(
     db.add(new_ticket)
     db.commit()
 
-    # Initial customer message from ticket description
+    # Initial customer message from ticket description (PII redacted)
     initial_msg = Message(
         ticket_id=new_ticket.id,
         sender_type=SenderType.CUSTOMER.value,
-        content=ticket_in.description
+        content=safe_description
     )
-    # Automatic greeting from AI Support Agent
+    # Automatic greeting from AI Support Agent (uses masked first name)
     welcome_msg = Message(
         ticket_id=new_ticket.id,
         sender_type=SenderType.AI_AGENT.value,
-        content=f"Hello {current_user.name}! I am your AI Support Assistant. I have received your request regarding '{ticket_in.subject}'. How can I assist you with this today?"
+        content=f"Hello {mask_name(current_user.name)}! I am your AI Support Assistant. I have received your request regarding '{safe_subject}'. How can I assist you with this today?"
     )
     db.add_all([initial_msg, welcome_msg])
     db.commit()
     db.refresh(new_ticket)
 
+    security_logger.info("ticket_created", f"Created ticket {new_ticket.id}", {"ticket_id": new_ticket.id, "customer_id": current_user.id})
     return new_ticket
 
 @router.get("", response_model=List[TicketResponse])

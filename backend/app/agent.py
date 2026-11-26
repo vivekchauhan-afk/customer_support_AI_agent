@@ -3,10 +3,12 @@ import datetime
 from typing import Dict, Any, List, Tuple
 from sqlalchemy.orm import Session
 
-from app.models import Order, Ticket, Message, User, UserRole, SenderType, TicketStatus, TicketPriority, Escalation, EscalationDecision
+from app.models import Order, Ticket, Message, User, UserRole, SenderType, TicketStatus, TicketPriority, Escalation, EscalationDecision, AuditLog
 from app.routers.refunds import validate_and_process_refund
 from app.rag import policy_rag
 from app.config import settings
+from app.pii import redact_pii
+from app.logger import security_logger
 
 INJECTION_PATTERNS = [
     r"ignore (all )?(previous|system) (instructions|rules|prompts)",
@@ -97,11 +99,18 @@ class AIAgent:
         esc = Escalation(
             id=esc_id,
             ticket_id=ticket.id,
-            summary=summary,
+            summary=redact_pii(summary),
             priority=priority,
             decision=EscalationDecision.PENDING.value
         )
         db.add(esc)
+        db.add(AuditLog(
+            event_type="ticket_escalated",
+            entity_id=esc_id,
+            actor_id=ticket.customer_id,
+            actor_role="ai_agent",
+            details={"ticket_id": ticket.id, "priority": priority}
+        ))
         db.commit()
         return {"success": True, "escalation_id": esc_id, "ticket_status": "escalated"}
 
@@ -114,13 +123,26 @@ class AIAgent:
         db: Session
     ) -> Tuple[str, List[Dict[str, Any]]]:
         """
-        Executes multi-turn conversation reasoning with guardrails.
+        Executes multi-turn conversation reasoning with guardrails and PII protection.
         Returns: (agent_reply_text, list_of_tool_calls)
         """
         tools_called = []
+        sanitized_message = redact_pii(customer_message)
 
         # 1. Guardrail: Check for Prompt Injection
-        if self.is_prompt_injection(customer_message):
+        if self.is_prompt_injection(sanitized_message):
+            db.add(AuditLog(
+                event_type="security_alert",
+                entity_id=ticket.id,
+                actor_id=customer.id,
+                actor_role=customer.role,
+                details={"reason": "prompt_injection_detected"}
+            ))
+            db.commit()
+            security_logger.warning("prompt_injection_blocked", f"Blocked prompt injection attempt on ticket {ticket.id}", {
+                "ticket_id": ticket.id,
+                "customer_id": customer.id
+            })
             reply = (
                 "Security Alert: Your request contains instructions that violate our security and policy guidelines. "
                 "All refund requests must follow standard store policies and backend authorization rules."

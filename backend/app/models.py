@@ -94,11 +94,21 @@ class Ticket(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
-    customer = relationship("User", back_populates="tickets")
+    customer = relationship("User", back_populates="tickets", lazy="joined")
     order = relationship("Order", back_populates="tickets")
     messages = relationship("Message", back_populates="ticket", cascade="all, delete-orphan", order_by="Message.created_at")
     refunds = relationship("Refund", back_populates="ticket")
     escalations = relationship("Escalation", back_populates="ticket")
+
+    @property
+    def customer_masked_email(self) -> str:
+        from app.pii import mask_email
+        return mask_email(self.customer.email) if self.customer else "hidden"
+
+    @property
+    def customer_display_name(self) -> str:
+        from app.pii import mask_name
+        return mask_name(self.customer.name) if self.customer else f"Customer #{self.customer_id}"
 
 
 class Message(Base):
@@ -146,3 +156,15 @@ class Escalation(Base):
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
     ticket = relationship("Ticket", back_populates="escalations")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String(60), nullable=False, index=True)  # refund_requested, refund_approved, refund_escalated, escalation_decision, security_alert
+    entity_id = Column(String(50), nullable=False, index=True)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    actor_role = Column(String(30), nullable=False)
+    details = Column(JSON, nullable=True)  # Scrubbed of PII before persistence
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)

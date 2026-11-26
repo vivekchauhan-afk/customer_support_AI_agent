@@ -73,6 +73,8 @@ class TicketStatusUpdate(BaseModel):
 class TicketResponse(BaseModel):
     id: str
     customer_id: int
+    customer_display_name: Optional[str] = None
+    customer_masked_email: Optional[str] = None
     order_id: Optional[str]
     subject: str
     description: str
@@ -141,3 +143,17 @@ class ChatResponse(BaseModel):
     agent_message: MessageResponse
     tools_called: List[Dict[str, Any]] = []
     ticket_status: str
+
+
+# --- Audit Log Schemas ---
+class AuditLogResponse(BaseModel):
+    id: int
+    event_type: str
+    entity_id: str
+    actor_id: Optional[int]
+    actor_role: str
+    details: Optional[Dict[str, Any]] = None
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True

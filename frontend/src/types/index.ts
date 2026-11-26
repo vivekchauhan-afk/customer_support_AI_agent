@@ -33,6 +33,8 @@ export interface Message {
 export interface Ticket {
   id: string;
   customer_id: number;
+  customer_display_name?: string;
+  customer_masked_email?: string;
   order_id: string | null;
   subject: string;
   description: string;

@@ -108,7 +108,7 @@
 
       <div class="text-xs text-slate-500 hidden md:flex items-center space-x-1.5">
         <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <span class="font-medium">Guardrails & Policy Engine Active</span>
+        <span class="font-medium">Guardrails & PII Shield Active</span>
       </div>
     </div>
   </div>
@@ -1116,7 +1116,10 @@
           <tr class="hover:bg-slate-50 transition">
             <td class="py-3 px-4 font-mono text-xs font-bold text-indigo-700">${t.id}</td>
             <td class="py-3 px-4 font-semibold text-slate-800">${t.subject}</td>
-            <td class="py-3 px-4 text-slate-600 text-xs">Customer #${t.customer_id}</td>
+            <td class="py-3 px-4 text-slate-600 text-xs">
+              <div class="font-medium text-slate-700">${t.customer_display_name || 'Customer #' + t.customer_id}</div>
+              <div class="text-[10px] text-slate-400 font-mono">${t.customer_masked_email || ''}</div>
+            </td>
             <td class="py-3 px-4 text-slate-600 text-xs">${t.category}</td>
             <td class="py-3 px-4 text-xs font-semibold uppercase text-slate-700">${t.priority}</td>
             <td class="py-3 px-4">

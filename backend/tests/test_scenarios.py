@@ -233,6 +233,47 @@ class TestEcommerceAISupport(unittest.TestCase):
         }, headers=self.alice_headers)
         self.assertEqual(refund_res.status_code, 404)
 
+    # Test 10: PII redaction, masked staff views, and audit logging
+    def test_10_pii_redaction_and_audit_trail(self):
+        # 1. Ticket creation with sensitive PII must scrub before storing
+        ticket_res = self.client.post("/api/v1/tickets", json={
+            "subject": "Card issue for alice.personal@gmail.com",
+            "description": "My card 4111-2222-3333-4444 and phone +91 9876543210 or PAN ABCDE1234F had an error."
+        }, headers=self.alice_headers)
+        self.assertEqual(ticket_res.status_code, 201)
+        data = ticket_res.json()
+        self.assertNotIn("4111-2222-3333-4444", data["description"])
+        self.assertNotIn("9876543210", data["description"])
+        self.assertNotIn("ABCDE1234F", data["description"])
+        self.assertNotIn("alice.personal@gmail.com", data["subject"])
+        self.assertIn("REDACTED_CARD_****4444", data["description"])
+        self.assertIn("[REDACTED_PHONE]", data["description"])
+        self.assertIn("[REDACTED_PAN]", data["description"])
+        self.assertIn("a***@gmail.com", data["subject"])
+
+        # 2. Staff operational view masks customer name and email
+        staff_ticket_res = self.client.get(f"/api/v1/tickets/{data['id']}", headers=self.agent_headers)
+        self.assertEqual(staff_ticket_res.status_code, 200)
+        staff_ticket = staff_ticket_res.json()
+        self.assertEqual(staff_ticket["customer_masked_email"], "a***@example.com")
+        self.assertEqual(staff_ticket["customer_display_name"], "Alice S.")
+
+        # 3. Chat message PII scrubbing
+        chat_res = self.client.post(f"/api/v1/chat/{data['id']}/message", json={
+            "message": "Also check Aadhaar 1234 5678 9012 please"
+        }, headers=self.alice_headers)
+        self.assertEqual(chat_res.status_code, 200)
+        stored_msg = chat_res.json()["user_message"]["content"]
+        self.assertNotIn("1234 5678 9012", stored_msg)
+        self.assertIn("[REDACTED_GOV_ID]", stored_msg)
+
+        # 4. Audit logs accessible to staff only, forbidden to customers
+        cust_audit = self.client.get("/api/v1/escalations/audit-logs", headers=self.alice_headers)
+        self.assertEqual(cust_audit.status_code, 403)
+        staff_audit = self.client.get("/api/v1/escalations/audit-logs", headers=self.agent_headers)
+        self.assertEqual(staff_audit.status_code, 200)
+        self.assertGreaterEqual(len(staff_audit.json()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import (
-    Refund, Order, Ticket, Escalation, User, UserRole,
+    Refund, Order, Ticket, Escalation, AuditLog, User, UserRole,
     RefundStatus, TicketStatus, TicketPriority, EscalationDecision, OrderStatus
 )
 from app.schemas import RefundRequest, RefundResponse
 from app.auth import get_current_user
 from app.config import settings
+from app.pii import redact_pii
+from app.logger import security_logger
 
 router = APIRouter(prefix="/refunds", tags=["Refunds"])
 
@@ -103,41 +105,66 @@ def validate_and_process_refund(
         )
 
     # 8. Guardrail: ₹5,000 Threshold Check
+    safe_reason = redact_pii(reason)
     refund_id = f"REF-{uuid.uuid4().hex[:6].upper()}"
     if amount > settings.MAX_AUTO_REFUND_AMOUNT:
         # High value -> Mandatory Human Review
         refund_status = RefundStatus.ESCALATED.value
         ticket.status = TicketStatus.ESCALATED.value
 
-        # Create escalation record
+        # Create escalation record (with PII-scrubbed summary)
         escalation_id = f"ESC-{uuid.uuid4().hex[:6].upper()}"
         escalation = Escalation(
             id=escalation_id,
             ticket_id=ticket.id,
-            summary=f"High-value refund request (₹{amount:.2f} > ₹{settings.MAX_AUTO_REFUND_AMOUNT:.0f}) for Order {order.id}. Reason: {reason}",
+            summary=redact_pii(f"High-value refund request (₹{amount:.2f} > ₹{settings.MAX_AUTO_REFUND_AMOUNT:.0f}) for Order {order.id}. Reason: {safe_reason}"),
             priority=TicketPriority.HIGH.value,
             decision=EscalationDecision.PENDING.value,
             internal_note="Automatically escalated due to exceeding automatic refund limit."
         )
         db.add(escalation)
+        audit_event_type = "refund_escalated"
     else:
         # Auto-approved
         refund_status = RefundStatus.APPROVED.value
         ticket.status = TicketStatus.RESOLVED.value
+        audit_event_type = "refund_approved"
 
     new_refund = Refund(
         id=refund_id,
         order_id=order.id,
         ticket_id=ticket.id,
         amount=amount,
-        reason=reason,
+        reason=safe_reason,
         status=refund_status,
         requested_by=current_user.id,
         idempotency_key=idempotency_key
     )
     db.add(new_refund)
+
+    # Record immutable audit event (no raw PII)
+    audit_log = AuditLog(
+        event_type=audit_event_type,
+        entity_id=refund_id,
+        actor_id=current_user.id,
+        actor_role=current_user.role,
+        details={
+            "order_id": order.id,
+            "ticket_id": ticket.id,
+            "amount": amount,
+            "status": refund_status
+        }
+    )
+    db.add(audit_log)
     db.commit()
     db.refresh(new_refund)
+
+    security_logger.info(audit_event_type, f"Processed refund {refund_id} with status {refund_status}", {
+        "refund_id": refund_id,
+        "order_id": order.id,
+        "amount": amount,
+        "status": refund_status
+    })
     return new_refund
 
 
