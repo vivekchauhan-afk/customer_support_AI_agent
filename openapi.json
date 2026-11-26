@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DevSecOps E-Commerce AI Support",
-    "description": "Full-stack AI-assisted customer support & refund platform with DevSecOps guardrails.",
+    "description": "Full-stack AI-assisted customer support & refund platform with DevSecOps guardrails and PII protection.",
     "version": "1.0.0"
   },
   "paths": {
@@ -515,6 +515,37 @@
         }
       }
     },
+    "/api/v1/escalations/audit-logs": {
+      "get": {
+        "tags": [
+          "Escalations"
+        ],
+        "summary": "List Audit Logs",
+        "description": "Staff only: view PII-scrubbed audit trail for refunds, escalations, and security alerts",
+        "operationId": "list_audit_logs_api_v1_escalations_audit_logs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditLogResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Audit Logs Api V1 Escalations Audit Logs Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/escalations": {
       "get": {
         "tags": [
@@ -748,6 +779,64 @@
   },
   "components": {
     "schemas": {
+      "AuditLogResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "actor_role": {
+            "type": "string",
+            "title": "Actor Role"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "entity_id",
+          "actor_id",
+          "actor_role",
+          "created_at"
+        ],
+        "title": "AuditLogResponse"
+      },
       "ChatRequest": {
         "properties": {
           "message": {
@@ -1179,6 +1268,28 @@
           "customer_id": {
             "type": "integer",
             "title": "Customer Id"
+          },
+          "customer_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Display Name"
+          },
+          "customer_masked_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Masked Email"
           },
           "order_id": {
             "anyOf": [
