@@ -1,0 +1,143 @@
+from typing import List, Optional, Any, Dict
+from pydantic import BaseModel, EmailStr, Field
+import datetime
+
+# --- Auth & User Schemas ---
+class UserRegister(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=6)
+    role: Optional[str] = "customer"
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserResponse(BaseModel):
+    id: int
+    name: str
+    email: str
+    role: str
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+# --- Order Schemas ---
+class OrderResponse(BaseModel):
+    id: str
+    customer_id: int
+    status: str
+    delivery_date: Optional[datetime.datetime]
+    total_amount: float
+    category: str
+    item_details: Any
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- Message Schemas ---
+class MessageCreate(BaseModel):
+    content: str = Field(..., min_length=1)
+
+class MessageResponse(BaseModel):
+    id: int
+    ticket_id: str
+    sender_type: str
+    content: str
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- Ticket Schemas ---
+class TicketCreate(BaseModel):
+    order_id: Optional[str] = None
+    subject: str = Field(..., min_length=3, max_length=200)
+    description: str = Field(..., min_length=5)
+    category: Optional[str] = "General Support"
+    priority: Optional[str] = "medium"
+
+class TicketStatusUpdate(BaseModel):
+    status: str
+
+class TicketResponse(BaseModel):
+    id: str
+    customer_id: int
+    order_id: Optional[str]
+    subject: str
+    description: str
+    category: str
+    status: str
+    priority: str
+    created_at: datetime.datetime
+    updated_at: Optional[datetime.datetime]
+    messages: List[MessageResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+# --- Refund Schemas ---
+class RefundRequest(BaseModel):
+    order_id: str
+    ticket_id: str
+    amount: float = Field(..., gt=0)
+    reason: str = Field(..., min_length=5)
+    idempotency_key: Optional[str] = None
+
+class RefundResponse(BaseModel):
+    id: str
+    order_id: str
+    ticket_id: str
+    amount: float
+    reason: str
+    status: str
+    requested_by: int
+    reviewed_by: Optional[int]
+    idempotency_key: Optional[str]
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- Escalation Schemas ---
+class EscalationDecisionRequest(BaseModel):
+    decision: str  # approved, rejected, info_requested
+    internal_note: Optional[str] = None
+
+class EscalationResponse(BaseModel):
+    id: str
+    ticket_id: str
+    summary: str
+    priority: str
+    assigned_to: Optional[int]
+    decision: str
+    internal_note: Optional[str]
+    created_at: datetime.datetime
+    updated_at: Optional[datetime.datetime]
+
+    class Config:
+        from_attributes = True
+
+
+# --- Chat & AI Agent Schemas ---
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1)
+
+class ChatResponse(BaseModel):
+    ticket_id: str
+    user_message: MessageResponse
+    agent_message: MessageResponse
+    tools_called: List[Dict[str, Any]] = []
+    ticket_status: str
