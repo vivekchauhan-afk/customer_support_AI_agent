@@ -17,10 +17,8 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
             detail="A user with this email already exists"
         )
 
-    # Force role to customer if not admin-authorized
+    # Public registration always creates a customer account (prevents privilege escalation)
     assigned_role = UserRole.CUSTOMER.value
-    if user_in.role in [UserRole.SUPPORT_AGENT.value, UserRole.ADMIN.value]:
-        assigned_role = user_in.role
 
     new_user = User(
         name=user_in.name,

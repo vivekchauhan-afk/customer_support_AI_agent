@@ -1,7 +1,7 @@
 # Database Schema & Entity-Relationship Documentation
 ## DevSecOps E-Commerce AI Support & Refund Management System
 
-The relational data model is implemented via **SQLAlchemy ORM 2.0** (`backend/app/models.py`). It supports both **PostgreSQL 15** (Docker/Production) and **SQLite** (zero-dependency local development/testing).
+The relational schema is defined in **SQLAlchemy ORM 2.0** (`backend/app/models.py`), validated via **Pydantic v2** (`backend/app/schemas.py`), and mirrored in **React.js TypeScript** interfaces (`frontend/src/types/index.ts`). It supports **PostgreSQL 15** (Docker/Production) and **SQLite** (zero-dependency local dev/testing).
 
 ---
 
@@ -24,7 +24,7 @@ erDiagram
         int id PK
         string name "Not Null"
         string email UK "Indexed, Not Null"
-        string password_hash "bcrypt hash"
+        string password_hash "bcrypt salted hash"
         string role "customer | support_agent | admin"
         datetime created_at
     }
@@ -44,7 +44,7 @@ erDiagram
         string id PK "e.g. TCK-101"
         int customer_id FK "-> users.id, Indexed"
         string order_id FK "-> orders.id, Nullable, Indexed"
-        string subject "Not Null"
+        string subject "PII-scrubbed, Not Null"
         text description "PII-scrubbed, Not Null"
         string category "Default: General Support"
         string status "open | in_progress | escalated | resolved | closed"
@@ -103,51 +103,51 @@ erDiagram
 ## 2. Table Specifications & Constraints
 
 ### `users`
-- **Primary Key**: `id` (Auto-increment Integer, indexed)
+- **Primary Key**: `id` (Integer, indexed)
 - **Unique Constraint**: `email` (String(120), indexed)
-- **Security**: Stores only `bcrypt` salted password hashes (`password_hash`), never plaintext passwords.
+- **Security**: Stores salted `bcrypt` hashes (`password_hash`), never plaintext passwords.
 
 ### `orders`
 - **Primary Key**: `id` (String(50), e.g., `ORD-1001`)
-- **Foreign Keys**: `customer_id -> users.id` (Indexed for fast tenant filtering)
-- **Data Fields**: `delivery_date` (UTC timestamp used for server-side return window math), `item_details` (JSON array).
+- **Foreign Key**: `customer_id -> users.id` (Indexed for fast per-customer filtering)
+- **Fields**: `delivery_date` (UTC timestamp used for server-side return window math), `item_details` (JSON array).
 
 ### `tickets`
 - **Primary Key**: `id` (String(50), e.g., `TCK-101`)
-- **Foreign Keys**: `customer_id -> users.id`, `order_id -> orders.id` (Optional/Nullable)
-- **Cascades**: `messages` cascade delete (`all, delete-orphan`) ordered chronologically by `created_at`.
-- **Privacy Properties**: Exposes computed masked attributes `customer_display_name` (`Alice S.`) and `customer_masked_email` (`a***@example.com`) via `models.py` using `lazy="joined"`.
+- **Foreign Keys**: `customer_id -> users.id`, `order_id -> orders.id` (Optional)
+- **Cascade**: `messages` use `cascade="all, delete-orphan"` ordered by `created_at`.
+- **Masked PII Properties**: Uses `lazy="joined"` on `customer` to expose `customer_display_name` (`Alice S.`) and `customer_masked_email` (`a***@example.com`) for React staff tables without leaking raw private emails.
 
 ### `messages`
 - **Primary Key**: `id` (Integer)
 - **Foreign Key**: `ticket_id -> tickets.id` (Indexed)
-- **PII Guard**: All incoming customer/staff messages pass through `redact_pii()` before persistence.
+- **Privacy**: All customer/staff messages pass through `redact_pii()` prior to DB insert.
 
 ### `refunds`
 - **Primary Key**: `id` (String(50), e.g., `REF-XXXXXX`)
 - **Foreign Keys**: `order_id -> orders.id`, `ticket_id -> tickets.id`, `requested_by -> users.id`, `reviewed_by -> users.id`
-- **Idempotency**: `idempotency_key` has a `UNIQUE` index (`unique=True, index=True`) preventing duplicate financial transactions from network retries.
+- **Idempotency**: `idempotency_key` carries a `UNIQUE` index (`unique=True, index=True`) preventing duplicate disbursements.
 
 ### `escalations`
 - **Primary Key**: `id` (String(50), e.g., `ESC-XXXXXX`)
 - **Foreign Keys**: `ticket_id -> tickets.id`, `assigned_to -> users.id`
-- **Workflow States**: Created automatically when refund amount `> ₹5,000` or when a customer requests human intervention.
+- **Workflow**: Automatically created when refund amount `> ₹5,000` or when human intervention is requested.
 
 ### `audit_logs`
 - **Primary Key**: `id` (Integer)
 - **Indexed Columns**: `event_type`, `entity_id`
-- **Purpose**: Immutable record of refund approvals, rejections, high-value escalations, staff decisions, and prompt injection alerts—completely free of raw PII/secrets.
+- **Purpose**: Immutable compliance trail of refund approvals, rejections, high-value escalations, staff decisions, and prompt injection alerts with zero raw PII.
 
 ---
 
 ## 3. Repeatable Initialization & Seed Data (`backend/app/seed.py`)
 
-Running `python -m app.seed` creates all tables idempotently and populates realistic test records:
+Running `python -m app.seed` initializes the schema idempotently and inserts test data:
 
 | Entity | ID / Email | Key Attributes | Purpose in Testing |
 | :--- | :--- | :--- | :--- |
 | **User 1** | `alice@example.com` | Role: `customer` (Pass: `password123`) | Primary customer account |
-| **User 2** | `bob@example.com` | Role: `customer` (Pass: `password123`) | Cross-tenant 403 isolation testing |
+| **User 2** | `bob@example.com` | Role: `customer` (Pass: `password123`) | Cross-tenant `403` isolation testing |
 | **User 3** | `support@example.com` | Role: `support_agent` (Pass: `agent123`) | Staff escalation review & audit log access |
 | **Order** | `ORD-1001` | Owner: Alice, ₹2,499, Electronics, 4d ago | Eligible auto-refund ($\le$ ₹5,000) |
 | **Order** | `ORD-1002` | Owner: Alice, ₹18,500, Electronics, 6d ago | High-value mandatory escalation (> ₹5,000) |

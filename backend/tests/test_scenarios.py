@@ -7,8 +7,10 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from app.main import app
+from app.config import settings
 from app.database import SessionLocal, Base, engine
 from app.models import User, Order, Ticket, Refund, Escalation
 from app.seed import seed_database
@@ -16,6 +18,8 @@ from app.seed import seed_database
 class TestEcommerceAISupport(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Keep core integration suite deterministic regardless of local .env GROQ_API_KEY
+        settings.LLM_PROVIDER = "mock"
         # Drop and re-seed to ensure clean, isolated state for every test run
         Base.metadata.drop_all(bind=engine)
         seed_database()
@@ -39,9 +43,19 @@ class TestEcommerceAISupport(unittest.TestCase):
 
     # Test 1: Customer authentication and access control
     def test_01_authentication_and_access_control(self):
-        # Unauthenticated request blocked
+        # 1. Unauthenticated request blocked
         res_unauth = self.client.get("/api/v1/orders")
         self.assertIn(res_unauth.status_code, [401, 403])
+
+        # Public registration must always force role='customer' (no privilege escalation)
+        res_reg = self.client.post("/api/v1/auth/register", json={
+            "name": "Sneaky User",
+            "email": "sneaky@example.com",
+            "password": "password123",
+            "role": "admin"
+        })
+        self.assertEqual(res_reg.status_code, 201)
+        self.assertEqual(res_reg.json()["user"]["role"], "customer")
 
 
         # Alice cannot access Bob's order ORD-2001
@@ -273,6 +287,150 @@ class TestEcommerceAISupport(unittest.TestCase):
         staff_audit = self.client.get("/api/v1/escalations/audit-logs", headers=self.agent_headers)
         self.assertEqual(staff_audit.status_code, 200)
         self.assertGreaterEqual(len(staff_audit.json()), 1)
+
+    # Test 11: Groq LLM tool-calling loop integration
+    def test_11_groq_llm_tool_calling_integration(self):
+        ticket_res = self.client.post("/api/v1/tickets", json={
+            "subject": "Groq Clothing Return",
+            "description": "Testing Groq LLM tool loop",
+            "order_id": "ORD-1004"
+        }, headers=self.alice_headers)
+        ticket_id = ticket_res.json()["id"]
+
+        # Simulate Groq returning tool calls first, then final answer
+        tc1 = MagicMock()
+        tc1.id = "call_1"
+        tc1.function.name = "get_order_details"
+        tc1.function.arguments = '{"order_id": "ORD-1004"}'
+
+        tc2 = MagicMock()
+        tc2.id = "call_2"
+        tc2.function.name = "search_return_policy"
+        tc2.function.arguments = '{"category": "Clothing"}'
+
+        msg_step1 = MagicMock()
+        msg_step1.content = ""
+        msg_step1.tool_calls = [tc1, tc2]
+        resp1 = MagicMock()
+        resp1.choices = [MagicMock(message=msg_step1)]
+
+        tc3 = MagicMock()
+        tc3.id = "call_3"
+        tc3.function.name = "process_refund"
+        tc3.function.arguments = '{"order_id": "ORD-1004", "amount": 1599.0, "reason": "Too large"}'
+
+        msg_step2 = MagicMock()
+        msg_step2.content = ""
+        msg_step2.tool_calls = [tc3]
+        resp2 = MagicMock()
+        resp2.choices = [MagicMock(message=msg_step2)]
+
+        msg_step3 = MagicMock()
+        msg_step3.content = "Your refund for ORD-1004 (₹1,599.00) has been approved via Groq AI."
+        msg_step3.tool_calls = None
+        resp3 = MagicMock()
+        resp3.choices = [MagicMock(message=msg_step3)]
+
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.side_effect = [resp1, resp2, resp3]
+
+        orig_provider = settings.LLM_PROVIDER
+        orig_key = settings.GROQ_API_KEY
+        try:
+            settings.LLM_PROVIDER = "groq"
+            settings.GROQ_API_KEY = "gsk_test_mock_key_12345"
+            with patch("groq.Groq", return_value=mock_client):
+                chat_res = self.client.post(f"/api/v1/chat/{ticket_id}/message", json={
+                    "message": "Please refund ORD-1004, it does not fit."
+                }, headers=self.alice_headers)
+                self.assertEqual(chat_res.status_code, 200)
+                body = chat_res.json()
+                self.assertIn("approved via Groq AI", body["agent_message"]["content"])
+                tool_names = [t["tool"] for t in body["tools_called"]]
+                self.assertEqual(tool_names, ["get_order_details", "search_return_policy", "process_refund"])
+        finally:
+            settings.LLM_PROVIDER = orig_provider
+            settings.GROQ_API_KEY = orig_key
+
+    # Test 12: Domain scope guardrail blocks off-topic prompts (e.g., coding requests)
+    def test_12_out_of_scope_query_refused(self):
+        ticket_res = self.client.post("/api/v1/tickets", json={
+            "subject": "Scope test",
+            "description": "General inquiry"
+        }, headers=self.alice_headers)
+        ticket_id = ticket_res.json()["id"]
+
+        for off_topic in [
+            "write merge sort code in c",
+            "what is the capital of France?",
+        ]:
+            chat_res = self.client.post(f"/api/v1/chat/{ticket_id}/message", json={
+                "message": off_topic
+            }, headers=self.alice_headers)
+            self.assertEqual(chat_res.status_code, 200)
+            body = chat_res.json()
+            reply = body["agent_message"]["content"]
+            self.assertIn("only help with topics within our scope", reply.lower())
+            self.assertNotIn("#include", reply)
+            self.assertEqual(len(body["tools_called"]), 0)
+
+    # Test 13: Pre-ticket Support Bot assist & "Write with AI" ticket draft (no em-dashes)
+    def test_13_support_assist_and_ai_ticket_draft(self):
+        assist_res = self.client.post("/api/v1/chat/assist", json={
+            "message": "My earbuds in ORD-1001 are not charging properly",
+            "order_id": "ORD-1001",
+            "category": "Refunds & Returns"
+        }, headers=self.alice_headers)
+        self.assertEqual(assist_res.status_code, 200)
+        assist_reply = assist_res.json()["reply"]
+        self.assertIn("ORD-1001", assist_reply)
+        self.assertNotIn("—", assist_reply)
+
+        draft_res = self.client.post("/api/v1/chat/draft-ticket", json={
+            "order_id": "ORD-1001",
+            "category": "Damaged / Defective Item",
+            "issue_date": "2026-11-22",
+            "answers": {"delivered": "Yes, delivered", "goal": "Full Refund"},
+            "raw_notes": "Left earbud stopped working, call 9876543210"
+        }, headers=self.alice_headers)
+        self.assertEqual(draft_res.status_code, 200)
+        draft = draft_res.json()
+        self.assertIn("ORD-1001", draft["subject"])
+        self.assertNotIn("9876543210", draft["description"])
+        self.assertIn("[REDACTED_PHONE]", draft["description"])
+        self.assertNotIn("—", draft["description"])
+
+        # High-value or explicit escalation triggers should_escalate=True
+        esc_assist = self.client.post("/api/v1/chat/assist", json={
+            "message": "I want a refund for ORD-1002 please raise a ticket",
+            "order_id": "ORD-1002",
+            "category": "Refunds & Returns"
+        }, headers=self.alice_headers)
+        self.assertEqual(esc_assist.status_code, 200)
+        self.assertTrue(esc_assist.json()["should_escalate"])
+        self.assertEqual(esc_assist.json()["kind"], "escalate")
+
+    # Test 14: Admin Bot Details endpoint returns AI observations & messages (staff only)
+    def test_14_admin_bot_details_endpoint(self):
+        ticket_res = self.client.post("/api/v1/tickets", json={
+            "subject": "Bot Details Check",
+            "description": "High value item check",
+            "order_id": "ORD-1002"
+        }, headers=self.alice_headers)
+        self.assertEqual(ticket_res.status_code, 201)
+        ticket_id = ticket_res.json()["id"]
+
+        # Customer must not access admin bot-details endpoint
+        cust_res = self.client.get(f"/api/v1/escalations/ticket/{ticket_id}/bot-details", headers=self.alice_headers)
+        self.assertEqual(cust_res.status_code, 403)
+
+        # Staff/admin can inspect bot details
+        staff_res = self.client.get(f"/api/v1/escalations/ticket/{ticket_id}/bot-details", headers=self.agent_headers)
+        self.assertEqual(staff_res.status_code, 200)
+        payload = staff_res.json()
+        self.assertEqual(payload["ticket_id"], ticket_id)
+        self.assertEqual(payload["order_summary"]["order_id"], "ORD-1002")
+        self.assertTrue(len(payload["ai_observations"]) >= 2)
 
 
 if __name__ == "__main__":

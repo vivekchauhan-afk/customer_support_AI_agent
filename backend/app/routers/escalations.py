@@ -3,10 +3,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Escalation, Ticket, Refund, AuditLog, User, UserRole, EscalationDecision, RefundStatus, TicketStatus
-from app.schemas import EscalationResponse, EscalationDecisionRequest, AuditLogResponse
+from app.models import Escalation, Ticket, Refund, Order, Message, AuditLog, User, UserRole, EscalationDecision, RefundStatus, TicketStatus, SenderType
+from app.schemas import EscalationResponse, EscalationDecisionRequest, AuditLogResponse, BotDetailsResponse
 from app.auth import get_current_user, require_role
-from app.pii import redact_pii
+from app.pii import redact_pii, mask_name, mask_email
+from app.config import settings
 from app.logger import security_logger
 
 router = APIRouter(prefix="/escalations", tags=["Escalations"])
@@ -18,6 +19,67 @@ def list_audit_logs(
 ):
     """Staff only: view PII-scrubbed audit trail for refunds, escalations, and security alerts"""
     return db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(100).all()
+
+
+@router.get("/ticket/{ticket_id}/bot-details", response_model=BotDetailsResponse)
+def get_ticket_bot_details(
+    ticket_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role([UserRole.SUPPORT_AGENT.value, UserRole.ADMIN.value]))
+):
+    """Staff only: inspect AI chatbot triage summary, order check, and written replies for a ticket"""
+    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    customer = db.query(User).filter(User.id == ticket.customer_id).first()
+    esc = db.query(Escalation).filter(Escalation.ticket_id == ticket.id).order_by(Escalation.created_at.desc()).first()
+    order = db.query(Order).filter(Order.id == ticket.order_id).first() if ticket.order_id else None
+    msgs = db.query(Message).filter(Message.ticket_id == ticket.id).order_by(Message.created_at.asc()).all()
+
+    order_summary = None
+    observations: List[str] = []
+    if order:
+        days_since = (datetime.datetime.utcnow() - order.delivery_date).days if order.delivery_date else None
+        order_summary = {
+            "order_id": order.id,
+            "status": order.status,
+            "category": order.category,
+            "total_amount": order.total_amount,
+            "days_since_delivery": days_since,
+        }
+        threshold_note = (
+            f"Amount ₹{order.total_amount:,.2f} exceeds ₹{settings.MAX_AUTO_REFUND_AMOUNT:,.0f} auto-refund limit (staff approval required)."
+            if order.total_amount > settings.MAX_AUTO_REFUND_AMOUNT
+            else f"Amount ₹{order.total_amount:,.2f} is within ₹{settings.MAX_AUTO_REFUND_AMOUNT:,.0f} auto-refund limit."
+        )
+        observations.append(f"Order verified: {order.id} ({order.category}, status: {order.status}).")
+        observations.append(threshold_note)
+    else:
+        observations.append("No specific order ID linked to this ticket.")
+
+    ai_msgs = [m for m in msgs if m.sender_type == SenderType.AI_AGENT.value]
+    observations.append(f"AI Support Bot wrote {len(ai_msgs)} response(s) across {len(msgs)} total messages.")
+    if esc:
+        observations.append(f"Escalation {esc.id} ({esc.decision}): {esc.summary}")
+
+    return {
+        "ticket_id": ticket.id,
+        "subject": ticket.subject,
+        "category": ticket.category,
+        "status": ticket.status,
+        "priority": ticket.priority,
+        "order_id": ticket.order_id,
+        "customer_display_name": ticket.customer_display_name or (mask_name(customer.name) if customer else None),
+        "customer_masked_email": ticket.customer_masked_email or (mask_email(customer.email) if customer else None),
+        "order_summary": order_summary,
+        "escalation_id": esc.id if esc else None,
+        "escalation_decision": esc.decision if esc else None,
+        "escalation_summary": esc.summary if esc else None,
+        "escalation_note": esc.internal_note if esc else None,
+        "ai_observations": observations,
+        "messages": msgs,
+    }
 
 @router.get("", response_model=List[EscalationResponse])
 def list_escalations(

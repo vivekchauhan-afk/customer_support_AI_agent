@@ -30,3 +30,6 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local reference inspiration files
+inspiration/

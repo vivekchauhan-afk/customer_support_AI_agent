@@ -4,13 +4,52 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Ticket, Message, User, UserRole, SenderType
-from app.schemas import ChatRequest, ChatResponse, MessageResponse
+from app.schemas import (
+    ChatRequest, ChatResponse, MessageResponse,
+    SupportAssistRequest, SupportAssistResponse,
+    TicketDraftRequest, TicketDraftResponse
+)
 from app.auth import get_current_user
 from app.agent import ai_agent
 from app.pii import redact_pii
 from app.logger import security_logger
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
+
+
+@router.post("/assist", response_model=SupportAssistResponse)
+def support_bot_assist(
+    assist_in: SupportAssistRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Pre-ticket interactive Support Bot troubleshooting & clarification"""
+    return ai_agent.assist_pre_ticket(
+        customer_message=assist_in.message,
+        order_id=assist_in.order_id,
+        category=assist_in.category,
+        history=assist_in.history,
+        customer=current_user,
+        db=db
+    )
+
+
+@router.post("/draft-ticket", response_model=TicketDraftResponse)
+def draft_ticket_with_ai(
+    draft_in: TicketDraftRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Generate a simple-language support ticket subject & description using AI"""
+    return ai_agent.draft_ticket_with_ai(
+        order_id=draft_in.order_id,
+        category=draft_in.category,
+        issue_date=draft_in.issue_date,
+        answers=draft_in.answers,
+        raw_notes=draft_in.raw_notes,
+        customer=current_user,
+        db=db
+    )
 
 @router.post("/{ticket_id}/message", response_model=ChatResponse)
 def send_chat_message(

@@ -1,6 +1,6 @@
 # DevSecOps E-Commerce AI Support & Refund Management System
 
-An enterprise-ready, full-stack customer support and automated refund platform featuring an autonomous **AI Support Agent**, **Retrieval-Augmented Generation (RAG)** policy search, **PII Privacy & Redaction Shield**, strict **server-side business guardrails**, **Role-Based Access Control (RBAC)**, and a **Support Staff Escalation Portal**.
+An enterprise-ready, full-stack customer support and automated refund platform powered by **React.js (Vite + TypeScript + Tailwind CSS)**, **Python FastAPI**, an autonomous **AI Support Agent**, **Retrieval-Augmented Generation (RAG)** policy search, **PII Privacy & Redaction Shield**, strict **server-side business guardrails**, and **Role-Based Access Control (RBAC)**.
 
 ---
 
@@ -8,28 +8,38 @@ An enterprise-ready, full-stack customer support and automated refund platform f
 
 | Document | Description |
 | :--- | :--- |
-| **[architecture.md](./architecture.md)** | System architecture, component layers, AI tool-calling orchestration, and sequence diagrams. |
-| **[schema_relation.md](./schema_relation.md)** | Database ER diagram, table definitions, foreign keys, indexes, and seed data specification. |
-| **[API_documentation.md](./API_documentation.md)** | Full REST API endpoint reference, payloads, status codes, plus **Swagger** & **ReDoc** links. |
-| **[MANDATORY_BUSINESS_RULES.md](./MANDATORY_BUSINESS_RULES.md)** | Implementation matrix & code-level proof for every business rule and security guardrail. |
+| **[architecture.md](./architecture.md)** | Full-stack React.js + FastAPI architecture, component tree, and sequence diagrams. |
+| **[schema_relation.md](./schema_relation.md)** | Database ER diagram, table definitions, foreign keys, indexes, and seed data details. |
+| **[API_documentation.md](./API_documentation.md)** | Complete REST API reference, React API client mappings, plus **Swagger** & **ReDoc** links. |
+| **[MANDATORY_BUSINESS_RULES.md](./MANDATORY_BUSINESS_RULES.md)** | Implementation matrix & code-level proof for all business rules and security guardrails. |
 | **[INTERVIEW_PREP.md](./INTERVIEW_PREP.md)** | Technical interview walkthrough, architectural defense Q&A, and live demo script. |
-| **[openapi.json](./openapi.json)** | Exported OpenAPI 3.1 schema (ready to import into Postman / Insomnia). |
+| **[openapi.json](./openapi.json)** | Exported OpenAPI 3.1 schema (importable directly into Postman / Insomnia). |
 
 ---
 
 ## 1. Key Engineering Highlights
 
-- **Autonomous AI Support Agent (`backend/app/agent.py`)**: Multi-turn reasoning loop deciding when to call `get_order_details`, `search_return_policy`, `process_refund`, and `escalate_to_human`. Includes a dual-mode engine (supports `GEMINI_API_KEY` / `OPENAI_API_KEY` and a zero-cost deterministic engine for offline evaluation).
-- **RAG Policy Retrieval (`backend/app/rag.py`, `backend/app/policy.md`)**: Inspectable markdown return policy segmented by product category (Electronics: 14d, Clothing: 30d, Books: 7d, Perishables: 1d) and escalation thresholds.
+- **Modern React.js SPA (`frontend/`)**:
+  - Built with **React 18**, **TypeScript**, **Vite**, and **Tailwind CSS** (`src/App.tsx`, `src/api/client.ts`, and modular components under `src/components/`).
+  - **Dedicated Route Separation**:
+    - **Customer Complaint & Support Routes**: `/complaints` (Complaint Panel & AI Chat), `/orders` (Orders Dashboard), `/refunds` (4-Step Refund Tracker).
+    - **Admin / Support Staff Routes**: `/admin` (Escalation Review Queue), `/admin/tickets` (All Complaints & Audit Trail), `/admin/inspect` (Ticket Inspector & Staff Chat) — guarded against non-staff users on both React UI and FastAPI RBAC.
+  - Compiles to static assets served directly by FastAPI at `/` with SPA catch-all routing (`frontend/dist` / `backend/public`) or runs via Vite HMR (`http://localhost:5173`).
+- **Autonomous AI Support Agent (`backend/app/agent.py`)**:
+  - Multi-turn reasoning loop orchestrating `get_order_details`, `search_return_policy`, `process_refund`, and `escalate_to_human`.
+  - Dual-mode design: uses **Groq (`openai/gpt-oss-120b`)** function calling when `GROQ_API_KEY` is configured (`LLM_PROVIDER="groq"` or `"auto"`), with automatic fallback to a zero-cost deterministic engine for offline evaluation and CI/CD.
+- **RAG Policy Retrieval (`backend/app/rag.py`, `backend/app/policy.md`)**:
+  - Inspectable markdown return policy segmented by product category (Electronics: 14d, Clothing: 30d, Books: 7d, Perishables: 1d).
 - **PII Redaction & Privacy Shield (`backend/app/pii.py`, `backend/app/logger.py`)**:
   - Automatically scrubs credit/debit cards, phone numbers, Aadhaar, PAN, UPI IDs, emails, and bearer secrets from customer messages, ticket descriptions, escalation summaries, and structured JSON logs.
   - Masks customer names and emails in support staff views (`Alice S.`, `a***@example.com`).
 - **Zero-Trust Server-Side Guardrails (`backend/app/routers/refunds.py`)**:
-  - **₹5,000 Escalation Threshold**: Refunds `> ₹5,000` can never be auto-approved; they automatically create a human review `Escalation`.
-  - **Cross-Tenant Isolation**: Customers accessing another customer's order or ticket are blocked with `403 Forbidden`.
+  - **₹5,000 Escalation Threshold**: Refunds `> ₹5,000` are never auto-approved; they automatically create a human review `Escalation`.
+  - **Cross-Tenant Isolation**: Customers accessing another user's order or ticket receive `403 Forbidden`.
   - **Idempotency & Duplicate Prevention**: Prevents double-refunds via unique `idempotency_key` and state checks (`409 Conflict`).
   - **Prompt Injection Defense**: Pattern-based ingress filtering + immutable server-side validation.
-- **Immutable Audit Trail (`AuditLog`)**: Tracks refund approvals, escalations, staff decisions, and security alerts without logging raw PII or secrets.
+- **Immutable Audit Trail (`AuditLog`)**:
+  - Records refund approvals, escalations, staff decisions, and prompt injection alerts without raw PII or secrets.
 
 ---
 
@@ -37,15 +47,15 @@ An enterprise-ready, full-stack customer support and automated refund platform f
 
 ```mermaid
 flowchart LR
-    Client["Web UI (Customer & Staff)"] -->|Bearer JWT| Auth["JWT Auth & RBAC"]
-    Auth --> PII["PII Redaction & Logger"]
+    ReactUI["React.js SPA (Vite + TypeScript + Tailwind)<br>Orders | AI Chat | Refund Tracker | Staff Queue"] -->|Bearer JWT| Auth["JWT Auth & RBAC"]
+    Auth --> PII["PII Redaction & Structured Logger"]
     PII --> API["FastAPI REST APIs"]
     API --> Agent["AI Agent + Policy RAG"]
     Agent --> Guard["Server Business Guardrails<br>(Window, Ownership, ₹5,000 Rule, Idempotency)"]
-    Guard --> DB[("PostgreSQL / SQLite<br>Users, Orders, Tickets, Messages, Refunds, Escalations, AuditLogs")]
+    Guard --> DB[("PostgreSQL 15 / SQLite<br>Users, Orders, Tickets, Messages, Refunds, Escalations, AuditLogs")]
 ```
 
-> See [architecture.md](./architecture.md) for the complete sequence diagrams and component breakdown, and [schema_relation.md](./schema_relation.md) for the full Entity-Relationship Diagram.
+> See [architecture.md](./architecture.md) for the complete component tree and sequence diagrams, and [schema_relation.md](./schema_relation.md) for the Entity-Relationship Diagram.
 
 ---
 
@@ -65,8 +75,8 @@ The database initializes with realistic test data covering every rule:
 
 ### Prerequisites
 - Python 3.10+
-- Node.js 18+ (Optional, only if running the standalone Next.js dev server)
-- Docker & Docker Compose (Optional, for PostgreSQL containerized run)
+- Node.js 18+ (for React.js development / building)
+- Docker & Docker Compose (optional, for PostgreSQL 15 containerized run)
 
 ### Environment Configuration
 Copy `.env.example` to `.env` if customizing secrets or LLM keys (defaults work out-of-the-box with zero external keys):
@@ -74,8 +84,8 @@ Copy `.env.example` to `.env` if customizing secrets or LLM keys (defaults work 
 cp .env.example .env
 ```
 
-### Option A: Local Run (Fastest — Zero External Dependencies)
-1. **Install backend dependencies** (if not already installed):
+### Option A: Unified FastAPI Server (Serves Compiled React.js App + APIs)
+1. **Install backend dependencies** (if needed):
    ```bash
    cd backend
    pip install -r requirements.txt
@@ -89,18 +99,22 @@ cp .env.example .env
    uvicorn app.main:app --reload --port 8000
    ```
 4. **Access the Application & API Docs**:
-   - **Full Web Interface (Customer & Support Staff)**: [http://localhost:8000/](http://localhost:8000/)
+   - **React.js Web Application**: [http://localhost:8000/](http://localhost:8000/)
    - **Swagger UI (Interactive API Docs)**: [http://localhost:8000/docs](http://localhost:8000/docs)
    - **ReDoc (Reference API Docs)**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
 
-### Option B: Next.js Frontend Dev Server (Optional)
-If you want to run the modular Next.js 14 React application alongside the FastAPI backend:
+### Option B: React.js Development Server (Vite HMR)
+Run the React dev server alongside FastAPI (`uvicorn` on `:8000`):
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-The Next.js app proxies `/api/v1/*` calls to `http://127.0.0.1:8000` (configured in `frontend/next.config.js`).
+Access the React dev server at [http://localhost:5173/](http://localhost:5173/) (proxies `/api/v1/*` to `http://127.0.0.1:8000`).
+To rebuild the production React bundle:
+```bash
+npm run build
+```
 
 ### Option C: Containerized Run (Docker + PostgreSQL 15)
 ```bash
@@ -129,3 +143,4 @@ python backend/tests/test_scenarios.py
 - [x] **Test 8**: Prompt injection attempt blocked by security shield without bypassing rules.
 - [x] **Test 9**: Invalid/missing order IDs fail gracefully (`404`) without leaking data.
 - [x] **Test 10**: PII redaction (cards, phones, PAN, Aadhaar, emails), masked staff views, and staff-only audit logs (`403` for customers).
+- [x] **Test 11**: Groq LLM (`openai/gpt-oss-120b`) multi-step tool-calling integration & refund approval flow.

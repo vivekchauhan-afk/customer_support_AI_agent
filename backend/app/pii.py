@@ -25,7 +25,7 @@ UPI_PATTERN = re.compile(r"\b([a-zA-Z0-9._-]+)@(okaxis|okicici|oksbi|okhdfcbank|
 # 7. JWT Tokens and Bearer Secrets
 JWT_PATTERN = re.compile(r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
 BEARER_PATTERN = re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE)
-API_KEY_PATTERN = re.compile(r"\b(?:sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,})\b")
+API_KEY_PATTERN = re.compile(r"\b(?:gsk_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,})\b")
 
 SENSITIVE_KEYS = {
     "password", "password_hash", "secret", "secret_key", "token",

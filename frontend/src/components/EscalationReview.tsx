@@ -1,85 +1,192 @@
-'use client';
 import React, { useState } from 'react';
+import { Bot, CheckCircle, HelpCircle, RefreshCw, XCircle } from 'lucide-react';
+import { api } from '../api/client';
 import { Escalation } from '../types';
 
 interface EscalationReviewProps {
   escalations: Escalation[];
   authToken: string;
+  loading: boolean;
+  onRefresh: () => void;
   onDecisionSubmitted: () => void;
+  onInspectTicket: (ticketId: string) => void;
+  onInspectBotDetails: (ticketId: string) => void;
 }
+
+const DECISION_BADGE: Record<string, string> = {
+  pending: 'bg-[#FBEFE6] text-[#B4531B]',
+  approved: 'bg-[#E6F4EE] text-[#158256]',
+  rejected: 'bg-[#FBEAEA] text-[#B42323]',
+  info_requested: 'bg-[#EAF0FC] text-[#1B49A8]',
+};
 
 export const EscalationReview: React.FC<EscalationReviewProps> = ({
   escalations,
   authToken,
-  onDecisionSubmitted
+  loading,
+  onRefresh,
+  onDecisionSubmitted,
+  onInspectTicket,
+  onInspectBotDetails,
 }) => {
   const [internalNotes, setInternalNotes] = useState<Record<string, string>>({});
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  const handleDecision = async (id: string, decision: 'approved' | 'rejected' | 'info_requested') => {
+  const handleDecision = async (
+    id: string,
+    decision: 'approved' | 'rejected' | 'info_requested'
+  ) => {
+    setSubmittingId(id);
+    setError('');
     try {
-      await fetch(`/api/v1/escalations/${id}/decision`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`
-        },
-        body: JSON.stringify({
-          decision,
-          internal_note: internalNotes[id] || ''
-        })
-      });
+      await api.submitEscalationDecision(
+        authToken,
+        id,
+        decision,
+        internalNotes[id] || ''
+      );
       onDecisionSubmitted();
     } catch (err) {
-      console.error('Error submitting decision:', err);
+      setError(err instanceof Error ? err.message : 'Error submitting decision');
+    } finally {
+      setSubmittingId(null);
     }
   };
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-bold text-slate-800">Support Staff Escalation Review</h2>
-      {escalations.length === 0 ? (
-        <div className="p-6 bg-white border border-slate-200 rounded-xl text-center text-slate-400">
-          No escalations in queue. All refund thresholds verified.
+    <section className="max-w-5xl mx-auto space-y-6 animate-rise">
+      <div className="flex flex-wrap justify-between items-end gap-3 border-b border-[#E2E7EF] pb-4">
+        <div>
+          <h2 className="font-serif-display text-3xl text-[#0F1728]">
+            Escalation review queue
+          </h2>
+          <p className="text-sm text-[#414D63] mt-1">
+            Approve or reject high-value refunds over ₹5,000 and escalated customer cases.
+          </p>
+        </div>
+        <button
+          onClick={onRefresh}
+          className="h-9 px-3.5 bg-white border border-[#E2E7EF] hover:border-[#CBD3DF] rounded-[10px] text-[13px] font-medium text-[#414D63] flex items-center space-x-1.5 transition"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3 bg-[#FBEAEA] border border-[#E4C3C3] rounded-[10px] text-xs text-[#B42323]">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="p-10 text-center text-[#7C8798] bg-white rounded-[14px] border border-[#E2E7EF]">
+          Loading escalation queue...
+        </div>
+      ) : escalations.length === 0 ? (
+        <div className="p-10 bg-white border border-[#E2E7EF] rounded-[14px] text-center text-[#7C8798] text-sm">
+          No escalations requiring review. All clear.
         </div>
       ) : (
-        escalations.map(esc => (
-          <div key={esc.id} className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm space-y-3">
-            <div className="flex justify-between items-center">
-              <span className="font-mono text-xs font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                {esc.id} (Ticket {esc.ticket_id})
-              </span>
-              <span className="text-xs font-bold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                Decision: {esc.decision}
-              </span>
-            </div>
-            <h4 className="text-sm font-semibold text-slate-800">{esc.summary}</h4>
+        <div className="space-y-3.5">
+          {escalations.map((esc) => {
+            const isPending = esc.decision === 'pending';
+            return (
+              <div
+                key={esc.id}
+                className="p-5 bg-white border border-[#E2E7EF] rounded-[14px] space-y-3"
+              >
+                <div className="flex flex-wrap justify-between items-start gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-num text-[11.5px] font-semibold text-[#414D63] bg-[#EDF1F6] px-2 py-0.5 rounded-[6px]">
+                      {esc.id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onInspectTicket(esc.ticket_id)}
+                      className="font-mono-num text-[12px] font-semibold text-[#2A62D9] hover:underline"
+                    >
+                      Ticket {esc.ticket_id}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onInspectBotDetails(esc.ticket_id)}
+                      className="inline-flex items-center space-x-1.5 text-[11.5px] font-semibold text-[#1B49A8] bg-[#EAF0FC] hover:bg-[#dce6fa] border border-[#C6D6F5] px-2.5 py-0.5 rounded-[7px] transition"
+                    >
+                      <Bot className="w-3.5 h-3.5" />
+                      <span>AI Bot Details</span>
+                    </button>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold capitalize px-2.5 py-0.5 rounded-full ${
+                      DECISION_BADGE[esc.decision] || 'bg-[#EDF1F6] text-[#414D63]'
+                    }`}
+                  >
+                    {esc.decision}
+                  </span>
+                </div>
 
-            {esc.decision === 'pending' && (
-              <div className="pt-2 flex items-center space-x-2">
-                <input
-                  type="text"
-                  placeholder="Internal review note..."
-                  value={internalNotes[esc.id] || ''}
-                  onChange={e => setInternalNotes({ ...internalNotes, [esc.id]: e.target.value })}
-                  className="flex-1 text-xs border border-slate-300 rounded px-3 py-1.5"
-                />
-                <button
-                  onClick={() => handleDecision(esc.id, 'approved')}
-                  className="px-3 py-1.5 bg-emerald-600 text-white rounded text-xs font-medium hover:bg-emerald-700"
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={() => handleDecision(esc.id, 'rejected')}
-                  className="px-3 py-1.5 bg-rose-600 text-white rounded text-xs font-medium hover:bg-rose-700"
-                >
-                  Reject
-                </button>
+                <div>
+                  <h4 className="text-[14.5px] font-semibold text-[#0F1728]">
+                    {esc.summary}
+                  </h4>
+                  <p className="text-[12.5px] text-[#7C8798] mt-1">
+                    Internal note: {esc.internal_note || 'None'}
+                  </p>
+                </div>
+
+                {isPending ? (
+                  <div className="pt-3 border-t border-[#E2E7EF] flex flex-wrap items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      placeholder="Optional staff review note..."
+                      value={internalNotes[esc.id] || ''}
+                      onChange={(e) =>
+                        setInternalNotes({ ...internalNotes, [esc.id]: e.target.value })
+                      }
+                      className="text-[13px] bg-[#F5F7FA] border border-[#E2E7EF] rounded-[9px] px-3 py-1.5 flex-1 min-w-[200px] focus:bg-white focus:outline-none focus:border-[#2A62D9]"
+                    />
+                    <div className="flex space-x-2">
+                      <button
+                        type="button"
+                        disabled={submittingId === esc.id}
+                        onClick={() => handleDecision(esc.id, 'approved')}
+                        className="px-3 py-1.5 bg-[#158256] hover:bg-[#116945] disabled:opacity-50 text-white rounded-[9px] text-xs font-semibold flex items-center space-x-1"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        <span>Approve Refund</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingId === esc.id}
+                        onClick={() => handleDecision(esc.id, 'rejected')}
+                        className="px-3 py-1.5 bg-[#B42323] hover:bg-[#921c1c] disabled:opacity-50 text-white rounded-[9px] text-xs font-semibold flex items-center space-x-1"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingId === esc.id}
+                        onClick={() => handleDecision(esc.id, 'info_requested')}
+                        className="px-3 py-1.5 bg-[#414D63] hover:bg-[#0F1728] disabled:opacity-50 text-white rounded-[9px] text-xs font-semibold flex items-center space-x-1"
+                      >
+                        <HelpCircle className="w-3.5 h-3.5" />
+                        <span>Request Info</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[11.5px] text-[#7C8798] pt-2 border-t border-[#E2E7EF]">
+                    Reviewed and finalized by staff.
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        ))
+            );
+          })}
+        </div>
       )}
-    </div>
+    </section>
   );
 };
