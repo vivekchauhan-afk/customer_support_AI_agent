@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  # Relational Database Service
+  postgres:
+    image: postgres:15-alpine
+    container_name: devsecops_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: devuser
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: support_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devuser -d support_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Backend & Integrated Web Interface
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: devsecops_backend
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://devuser:devpassword@postgres:5432/support_db
+      - SECRET_KEY=production-super-secret-key-change-me
+      - LLM_PROVIDER=mock
+      - MAX_AUTO_REFUND_AMOUNT=5000.0
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+volumes:
+  postgres_data:
