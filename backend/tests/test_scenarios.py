@@ -432,6 +432,20 @@ class TestEcommerceAISupport(unittest.TestCase):
         self.assertEqual(payload["order_summary"]["order_id"], "ORD-1002")
         self.assertTrue(len(payload["ai_observations"]) >= 2)
 
+        # Staff closes ticket with a closing note -> Customer can track status='closed' + closing_note
+        close_res = self.client.patch(
+            f"/api/v1/tickets/{ticket_id}/status",
+            json={"status": "closed", "note": "Verified and closed by staff. Contact support if needed."},
+            headers=self.agent_headers,
+        )
+        self.assertEqual(close_res.status_code, 200)
+        self.assertEqual(close_res.json()["status"], "closed")
+
+        cust_track = self.client.get(f"/api/v1/tickets/{ticket_id}", headers=self.alice_headers)
+        self.assertEqual(cust_track.status_code, 200)
+        self.assertEqual(cust_track.json()["status"], "closed")
+        self.assertIn("Verified and closed by staff", cust_track.json()["closing_note"] or "")
+
 
 if __name__ == "__main__":
     unittest.main()

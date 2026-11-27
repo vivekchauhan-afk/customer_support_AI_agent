@@ -43,6 +43,7 @@ export interface Ticket {
   category: string;
   status: 'open' | 'in_progress' | 'escalated' | 'resolved' | 'closed';
   priority: 'low' | 'medium' | 'high' | 'urgent';
+  closing_note?: string | null;
   created_at: string;
   updated_at?: string;
   messages?: Message[];

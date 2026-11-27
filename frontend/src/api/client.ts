@@ -98,12 +98,17 @@ export const api = {
       token
     ),
 
-  updateTicketStatus: (token: string, ticketId: string, status: string) =>
+  updateTicketStatus: (
+    token: string,
+    ticketId: string,
+    status: string,
+    note?: string
+  ) =>
     request<Ticket>(
       `/tickets/${ticketId}/status`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...(note?.trim() ? { note: note.trim() } : {}) }),
       },
       token
     ),

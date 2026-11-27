@@ -92,6 +92,7 @@ export function App() {
   const [botDetailsTicketId, setBotDetailsTicketId] = useState<string | null>(null);
 
   const [botPresetOrderId, setBotPresetOrderId] = useState('');
+  const [openPastChatsKey, setOpenPastChatsKey] = useState(0);
   const [isNewTicketOpen, setIsNewTicketOpen] = useState(false);
   const [ticketPreset, setTicketPreset] = useState<{
     orderId: string;
@@ -322,8 +323,8 @@ export function App() {
     {
       path: '/refunds',
       label: 'Refund Trackers',
-      desc: 'Approval & payout progress',
-      badge: refunds.length || undefined,
+      desc: 'Refunds & closed issues',
+      badge: tickets.length + refunds.length || undefined,
       Icon: Receipt,
     },
   ];
@@ -582,6 +583,7 @@ export function App() {
               tickets={tickets}
               selectedTicket={selectedTicket}
               presetOrderId={botPresetOrderId}
+              openPastChatsKey={openPastChatsKey}
               onSelectTicket={handleSelectTicket}
               onTicketUpdated={refreshActiveUser}
               onOpenRaiseTicket={(prefill) => {
@@ -594,8 +596,14 @@ export function App() {
           {route === '/refunds' && !isAdminRoute && (
             <RefundsTracker
               refunds={refunds}
+              tickets={tickets}
               loading={loadingOrders}
               onRefresh={() => authToken && loadCustomerData(authToken)}
+              onOpenTicketChat={(ticketId) => {
+                handleSelectTicket(ticketId);
+                setOpenPastChatsKey((k) => k + 1);
+                navigate('/support');
+              }}
             />
           )}
 
@@ -674,6 +682,7 @@ export function App() {
           {route === '/admin' && isAdminRoute && (
             <EscalationReview
               escalations={escalations}
+              tickets={tickets}
               authToken={authToken}
               loading={false}
               onRefresh={() => authToken && loadStaffData(authToken, staffStatusFilter)}
@@ -692,6 +701,7 @@ export function App() {
             <StaffTicketsView
               tickets={tickets}
               auditLogs={auditLogs}
+              authToken={authToken}
               statusFilter={staffStatusFilter}
               onStatusFilterChange={(newStatus) => {
                 setStaffStatusFilter(newStatus);
@@ -702,6 +712,7 @@ export function App() {
                 navigate('/admin/inspect');
               }}
               onInspectBotDetails={(ticketId) => setBotDetailsTicketId(ticketId)}
+              onTicketUpdated={refreshActiveUser}
             />
           )}
         </main>
@@ -716,6 +727,7 @@ export function App() {
             handleSelectTicket(tid);
             navigate('/admin/inspect');
           }}
+          onTicketUpdated={refreshActiveUser}
         />
       )}
 

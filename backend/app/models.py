@@ -110,6 +110,21 @@ class Ticket(Base):
         from app.pii import mask_name
         return mask_name(self.customer.name) if self.customer else f"Customer #{self.customer_id}"
 
+    @property
+    def closing_note(self):
+        # Extract the latest closing/resolution note posted by staff without requiring DB column migrations
+        for msg in reversed(self.messages or []):
+            if msg.sender_type in (SenderType.SUPPORT_AGENT.value, SenderType.SYSTEM.value):
+                text = msg.content or ""
+                if text.startswith("[Closing Note] "):
+                    return text[len("[Closing Note] "):]
+                if self.status in (TicketStatus.CLOSED.value, TicketStatus.RESOLVED.value):
+                    return text
+        for esc in reversed(self.escalations or []):
+            if esc.internal_note:
+                return esc.internal_note
+        return None
+
 
 class Message(Base):
     __tablename__ = "messages"

@@ -69,6 +69,7 @@ class TicketCreate(BaseModel):
 
 class TicketStatusUpdate(BaseModel):
     status: str
+    note: Optional[str] = None
 
 class TicketResponse(BaseModel):
     id: str
@@ -81,6 +82,7 @@ class TicketResponse(BaseModel):
     category: str
     status: str
     priority: str
+    closing_note: Optional[str] = None
     created_at: datetime.datetime
     updated_at: Optional[datetime.datetime]
     messages: List[MessageResponse] = []

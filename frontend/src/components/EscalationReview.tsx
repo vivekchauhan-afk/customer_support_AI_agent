@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Bot, CheckCircle, HelpCircle, RefreshCw, XCircle } from 'lucide-react';
+import { Archive, Bot, CheckCircle, HelpCircle, RefreshCw, XCircle } from 'lucide-react';
 import { api } from '../api/client';
-import { Escalation } from '../types';
+import { Escalation, Ticket } from '../types';
 
 interface EscalationReviewProps {
   escalations: Escalation[];
+  tickets?: Ticket[];
   authToken: string;
   loading: boolean;
   onRefresh: () => void;
@@ -22,6 +23,7 @@ const DECISION_BADGE: Record<string, string> = {
 
 export const EscalationReview: React.FC<EscalationReviewProps> = ({
   escalations,
+  tickets = [],
   authToken,
   loading,
   onRefresh,
@@ -32,6 +34,29 @@ export const EscalationReview: React.FC<EscalationReviewProps> = ({
   const [internalNotes, setInternalNotes] = useState<Record<string, string>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [error, setError] = useState('');
+
+  const ticketStatusById = React.useMemo(() => {
+    const map: Record<string, Ticket> = {};
+    for (const t of tickets) map[t.id] = t;
+    return map;
+  }, [tickets]);
+
+  const handleCloseIssue = async (esc: Escalation) => {
+    setSubmittingId(esc.id);
+    setError('');
+    try {
+      const note =
+        (internalNotes[esc.id] || '').trim() ||
+        'Issue reviewed and closed by support staff.';
+      await api.updateTicketStatus(authToken, esc.ticket_id, 'closed', note);
+      setInternalNotes((prev) => ({ ...prev, [esc.id]: '' }));
+      onDecisionSubmitted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error closing issue');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
 
   const handleDecision = async (
     id: string,
@@ -140,14 +165,14 @@ export const EscalationReview: React.FC<EscalationReviewProps> = ({
                   <div className="pt-3 border-t border-[#E2E7EF] flex flex-wrap items-center justify-between gap-2">
                     <input
                       type="text"
-                      placeholder="Optional staff review note..."
+                      placeholder="Add closing or staff review note..."
                       value={internalNotes[esc.id] || ''}
                       onChange={(e) =>
                         setInternalNotes({ ...internalNotes, [esc.id]: e.target.value })
                       }
                       className="text-[13px] bg-[#F5F7FA] border border-[#E2E7EF] rounded-[9px] px-3 py-1.5 flex-1 min-w-[200px] focus:bg-white focus:outline-none focus:border-[#2A62D9]"
                     />
-                    <div className="flex space-x-2">
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         disabled={submittingId === esc.id}
@@ -175,11 +200,49 @@ export const EscalationReview: React.FC<EscalationReviewProps> = ({
                         <HelpCircle className="w-3.5 h-3.5" />
                         <span>Request Info</span>
                       </button>
+                      <button
+                        type="button"
+                        disabled={submittingId === esc.id}
+                        onClick={() => handleCloseIssue(esc)}
+                        className="px-3 py-1.5 bg-[#0F1728] hover:bg-[#1B49A8] disabled:opacity-50 text-white rounded-[9px] text-xs font-semibold flex items-center space-x-1"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Close Issue</span>
+                      </button>
                     </div>
                   </div>
+                ) : ticketStatusById[esc.ticket_id]?.status === 'closed' ? (
+                  <div className="text-[12px] text-[#158256] pt-2.5 border-t border-[#E2E7EF] flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium flex items-center space-x-1.5">
+                      <CheckCircle className="w-3.5 h-3.5" />
+                      <span>
+                        Issue closed
+                        {ticketStatusById[esc.ticket_id]?.closing_note
+                          ? ` · Note: ${ticketStatusById[esc.ticket_id]?.closing_note}`
+                          : ''}
+                      </span>
+                    </span>
+                  </div>
                 ) : (
-                  <div className="text-[11.5px] text-[#7C8798] pt-2 border-t border-[#E2E7EF]">
-                    Reviewed and finalized by staff.
+                  <div className="pt-3 border-t border-[#E2E7EF] flex flex-wrap items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      placeholder="Add closing note visible to customer..."
+                      value={internalNotes[esc.id] || ''}
+                      onChange={(e) =>
+                        setInternalNotes({ ...internalNotes, [esc.id]: e.target.value })
+                      }
+                      className="text-[13px] bg-[#F5F7FA] border border-[#E2E7EF] rounded-[9px] px-3 py-1.5 flex-1 min-w-[200px] focus:bg-white focus:outline-none focus:border-[#2A62D9]"
+                    />
+                    <button
+                      type="button"
+                      disabled={submittingId === esc.id}
+                      onClick={() => handleCloseIssue(esc)}
+                      className="px-3 py-1.5 bg-[#0F1728] hover:bg-[#1B49A8] disabled:opacity-50 text-white rounded-[9px] text-xs font-semibold flex items-center space-x-1.5"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>{submittingId === esc.id ? 'Closing...' : 'Close Issue'}</span>
+                    </button>
                   </div>
                 )}
               </div>

@@ -1,26 +1,57 @@
 import React, { useState } from 'react';
-import { Bot, Search, Shield } from 'lucide-react';
+import { Archive, Bot, Search, Shield, X } from 'lucide-react';
+import { api } from '../api/client';
 import { AuditLog, Ticket } from '../types';
 
 interface StaffTicketsViewProps {
   tickets: Ticket[];
   auditLogs: AuditLog[];
+  authToken: string;
   statusFilter: string;
   onStatusFilterChange: (status: string) => void;
   onInspectTicket: (ticketId: string) => void;
   onInspectBotDetails: (ticketId: string) => void;
+  onTicketUpdated: () => void;
 }
 
 export const StaffTicketsView: React.FC<StaffTicketsViewProps> = ({
   tickets,
   auditLogs,
+  authToken,
   statusFilter,
   onStatusFilterChange,
   onInspectTicket,
   onInspectBotDetails,
+  onTicketUpdated,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [subTab, setSubTab] = useState<'tickets' | 'audit'>('tickets');
+  const [closingTicket, setClosingTicket] = useState<Ticket | null>(null);
+  const [closingNote, setClosingNote] = useState('');
+  const [closingSaving, setClosingSaving] = useState(false);
+  const [closeError, setCloseError] = useState('');
+
+  const handleConfirmClose = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!closingTicket) return;
+    setClosingSaving(true);
+    setCloseError('');
+    try {
+      await api.updateTicketStatus(
+        authToken,
+        closingTicket.id,
+        'closed',
+        closingNote.trim() || 'Issue reviewed and closed by support staff.'
+      );
+      setClosingTicket(null);
+      setClosingNote('');
+      onTicketUpdated();
+    } catch (err) {
+      setCloseError(err instanceof Error ? err.message : 'Failed to close ticket');
+    } finally {
+      setClosingSaving(false);
+    }
+  };
 
   const filteredTickets = tickets.filter((t) => {
     const q = searchQuery.toLowerCase();
@@ -169,6 +200,20 @@ export const StaffTicketsView: React.FC<StaffTicketsViewProps> = ({
                           >
                             Inspect
                           </button>
+                          {t.status !== 'closed' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClosingTicket(t);
+                                setClosingNote('');
+                                setCloseError('');
+                              }}
+                              className="inline-flex items-center space-x-1 text-xs text-white bg-[#0F1728] hover:bg-[#1B49A8] font-semibold px-2.5 py-1 rounded-[8px] transition"
+                            >
+                              <Archive className="w-3 h-3" />
+                              <span>Close</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -218,6 +263,72 @@ export const StaffTicketsView: React.FC<StaffTicketsViewProps> = ({
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Close Issue with Closing Note Modal */}
+      {closingTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F1728]/40 backdrop-blur-[1px]">
+          <div className="w-full max-w-md bg-white rounded-[16px] border border-[#E2E7EF] shadow-xl overflow-hidden animate-rise">
+            <div className="px-5 py-4 border-b border-[#E2E7EF] bg-[#F5F7FA] flex items-center justify-between">
+              <div>
+                <span className="font-mono-num text-[11px] font-semibold text-[#1B49A8]">
+                  {closingTicket.id}
+                </span>
+                <h3 className="text-base font-semibold text-[#0F1728]">
+                  Close issue with note
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClosingTicket(null)}
+                className="w-8 h-8 rounded-[8px] grid place-items-center text-[#7C8798] hover:bg-[#EDF1F6]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmClose} className="p-5 space-y-4">
+              <p className="text-xs text-[#414D63]">
+                Closing <b>{closingTicket.subject}</b> updates the ticket to{' '}
+                <b>Closed</b> and shares your closing note on the customer tracker.
+              </p>
+              {closeError && (
+                <div className="p-2.5 bg-[#FBEAEA] border border-[#E4C3C3] rounded-[8px] text-xs text-[#B42323]">
+                  {closeError}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-medium text-[#414D63] mb-1.5">
+                  Closing note for customer &amp; audit log
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={closingNote}
+                  onChange={(e) => setClosingNote(e.target.value)}
+                  placeholder="e.g. Refund verified and closed. Payout will arrive in 3 to 5 business days."
+                  className="w-full text-[13.5px] bg-[#F5F7FA] border border-[#E2E7EF] rounded-[10px] p-3 text-[#0F1728] focus:bg-white focus:outline-none focus:border-[#2A62D9]"
+                />
+              </div>
+              <div className="flex justify-end space-x-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setClosingTicket(null)}
+                  className="px-3.5 py-2 text-xs font-medium text-[#414D63] border border-[#E2E7EF] rounded-[9px] hover:bg-[#F5F7FA]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={closingSaving}
+                  className="px-4 py-2 text-xs font-semibold bg-[#0F1728] hover:bg-[#1B49A8] disabled:opacity-50 text-white rounded-[9px] flex items-center space-x-1.5"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>{closingSaving ? 'Closing...' : 'Confirm Close Issue'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </section>

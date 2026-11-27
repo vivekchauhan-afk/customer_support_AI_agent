@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
   Bot,
   ExternalLink,
   Package,
@@ -17,6 +18,7 @@ interface AdminBotDetailsDrawerProps {
   authToken: string;
   onClose: () => void;
   onOpenStaffChat: (ticketId: string) => void;
+  onTicketUpdated?: () => void;
 }
 
 /**
@@ -28,10 +30,35 @@ export const AdminBotDetailsDrawer: React.FC<AdminBotDetailsDrawerProps> = ({
   authToken,
   onClose,
   onOpenStaffChat,
+  onTicketUpdated,
 }) => {
   const [data, setData] = useState<BotDetailsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [closingNote, setClosingNote] = useState('');
+  const [closing, setClosing] = useState(false);
+
+  const handleCloseIssue = async () => {
+    if (!ticketId || closing) return;
+    setClosing(true);
+    setError('');
+    try {
+      const updated = await api.updateTicketStatus(
+        authToken,
+        ticketId,
+        'closed',
+        closingNote.trim() || 'Issue reviewed and closed from Bot Details.'
+      );
+      setClosingNote('');
+      setData((prev) => (prev ? { ...prev, status: updated.status } : prev));
+      onTicketUpdated?.();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to close issue');
+    } finally {
+      setClosing(false);
+    }
+  };
 
   useEffect(() => {
     if (!ticketId) {
@@ -256,25 +283,47 @@ export const AdminBotDetailsDrawer: React.FC<AdminBotDetailsDrawerProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-[#E2E7EF] bg-white flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-2 border border-[#CBD3DF] rounded-[10px] text-xs font-medium text-[#414D63] hover:bg-[#EDF1F6] transition"
-          >
-            Close
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenStaffChat(ticketId);
-            }}
-            className="px-4 py-2 bg-[#158256] hover:bg-[#116945] text-white rounded-[10px] text-xs font-semibold flex items-center space-x-1.5 transition"
-          >
-            <span>Open Full Staff Thread</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
+        <div className="px-6 py-3.5 border-t border-[#E2E7EF] bg-white space-y-2.5">
+          {data && data.status !== 'closed' && (
+            <div className="flex items-center space-x-2">
+              <input
+                type="text"
+                value={closingNote}
+                onChange={(e) => setClosingNote(e.target.value)}
+                placeholder="Add closing note to close this issue..."
+                className="flex-1 text-xs bg-[#F5F7FA] border border-[#E2E7EF] rounded-[9px] px-3 py-2 text-[#0F1728] focus:bg-white focus:outline-none focus:border-[#2A62D9]"
+              />
+              <button
+                type="button"
+                disabled={closing}
+                onClick={handleCloseIssue}
+                className="px-3.5 py-2 bg-[#0F1728] hover:bg-[#1B49A8] disabled:opacity-50 text-white rounded-[9px] text-xs font-semibold flex items-center space-x-1.5 flex-none transition"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>{closing ? 'Closing...' : 'Close Issue'}</span>
+              </button>
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 border border-[#CBD3DF] rounded-[10px] text-xs font-medium text-[#414D63] hover:bg-[#EDF1F6] transition"
+            >
+              Close Panel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenStaffChat(ticketId);
+              }}
+              className="px-4 py-2 bg-[#158256] hover:bg-[#116945] text-white rounded-[10px] text-xs font-semibold flex items-center space-x-1.5 transition"
+            >
+              <span>Open Full Staff Thread</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </aside>
     </div>

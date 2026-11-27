@@ -1756,6 +1756,17 @@
             "type": "string",
             "title": "Priority"
           },
+          "closing_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Note"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -1802,6 +1813,17 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           }
         },
         "type": "object",

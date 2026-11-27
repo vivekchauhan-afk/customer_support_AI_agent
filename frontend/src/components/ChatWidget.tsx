@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Bot, ShieldCheck, Wrench } from 'lucide-react';
+import { Archive, ArrowUp, Bot, CheckCircle2, ShieldCheck, Wrench } from 'lucide-react';
 import { api } from '../api/client';
 import { Message, Ticket, ToolCallTrace } from '../types';
 import { MarkdownText } from './MarkdownText';
@@ -30,12 +30,17 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [lastTools, setLastTools] = useState<ToolCallTrace[]>([]);
   const [error, setError] = useState('');
+  const [showCloseBar, setShowCloseBar] = useState(false);
+  const [closeNote, setCloseNote] = useState('');
+  const [closingIssue, setClosingIssue] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMessages(ticket.messages || []);
     setLastTools([]);
     setError('');
+    setShowCloseBar(false);
+    setCloseNote('');
   }, [ticket]);
 
   useEffect(() => {
@@ -77,6 +82,28 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
     }
   };
 
+  const handleCloseIssueWithNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (closingIssue) return;
+    setClosingIssue(true);
+    setError('');
+    try {
+      await api.updateTicketStatus(
+        authToken,
+        ticket.id,
+        'closed',
+        closeNote.trim() || 'Issue reviewed and closed by support staff.'
+      );
+      setShowCloseBar(false);
+      setCloseNote('');
+      onTicketUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to close issue');
+    } finally {
+      setClosingIssue(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-white rounded-[14px] border border-[#E2E7EF] overflow-hidden">
       {/* Header */}
@@ -108,20 +135,69 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
             {ticket.status}
           </span>
           {isStaff && (
-            <select
-              value={ticket.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="text-xs border border-[#CBD3DF] rounded-[8px] px-2.5 py-1 bg-white font-medium text-[#0F1728]"
-            >
-              <option value="open">Open</option>
-              <option value="in_progress">In Progress</option>
-              <option value="escalated">Escalated</option>
-              <option value="resolved">Resolved</option>
-              <option value="closed">Closed</option>
-            </select>
+            <>
+              <select
+                value={ticket.status}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                className="text-xs border border-[#CBD3DF] rounded-[8px] px-2.5 py-1 bg-white font-medium text-[#0F1728]"
+              >
+                <option value="open">Open</option>
+                <option value="in_progress">In Progress</option>
+                <option value="escalated">Escalated</option>
+                <option value="resolved">Resolved</option>
+                <option value="closed">Closed</option>
+              </select>
+              {ticket.status !== 'closed' && (
+                <button
+                  type="button"
+                  onClick={() => setShowCloseBar((v) => !v)}
+                  className="inline-flex items-center space-x-1 text-xs font-semibold px-2.5 py-1 rounded-[8px] bg-[#0F1728] hover:bg-[#1B49A8] text-white transition"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Close Issue</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
+
+      {/* Staff Close Issue with Note Bar */}
+      {isStaff && showCloseBar && ticket.status !== 'closed' && (
+        <form
+          onSubmit={handleCloseIssueWithNote}
+          className="px-5 py-3 bg-[#EAF0FC] border-b border-[#C6D6F5] flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="text"
+            required
+            value={closeNote}
+            onChange={(e) => setCloseNote(e.target.value)}
+            placeholder="Write a closing note for the customer (e.g. Refund approved & case closed)..."
+            className="flex-1 min-w-[220px] text-xs bg-white border border-[#C6D6F5] rounded-[8px] px-3 py-1.5 text-[#0F1728] focus:outline-none focus:border-[#2A62D9]"
+          />
+          <button
+            type="submit"
+            disabled={closingIssue}
+            className="px-3 py-1.5 bg-[#0F1728] hover:bg-[#1B49A8] disabled:opacity-50 text-white text-xs font-semibold rounded-[8px]"
+          >
+            {closingIssue ? 'Closing...' : 'Confirm Close'}
+          </button>
+        </form>
+      )}
+
+      {/* Closed Banner for Both Customer & Staff */}
+      {ticket.status === 'closed' && (
+        <div className="px-5 py-2.5 bg-[#EDF1F6] border-b border-[#E2E7EF] flex items-start space-x-2 text-xs text-[#414D63]">
+          <CheckCircle2 className="w-4 h-4 text-[#158256] flex-none mt-0.5" />
+          <div>
+            <span className="font-semibold text-[#0F1728]">Issue Closed</span>
+            {ticket.closing_note && (
+              <span> · Closing Note: {ticket.closing_note}</span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Tool Call Execution Trace */}
       {lastTools.length > 0 && (

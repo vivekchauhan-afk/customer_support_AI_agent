@@ -27,6 +27,7 @@ interface SupportBotViewProps {
   tickets: Ticket[];
   selectedTicket: Ticket | null;
   presetOrderId?: string;
+  openPastChatsKey?: number;
   onSelectTicket: (ticketId: string) => void;
   onTicketUpdated: () => void;
   onOpenRaiseTicket: (prefill: {
@@ -129,7 +130,7 @@ const STATUS_PILL: Record<string, string> = {
   in_progress: 'bg-[#EDF1F6] text-[#414D63]',
   escalated: 'bg-[#FBEFE6] text-[#B4531B]',
   resolved: 'bg-[#E6F4EE] text-[#158256]',
-  closed: 'bg-[#EDF1F6] text-[#7C8798]',
+  closed: 'bg-[#0F1728] text-white',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -146,12 +147,19 @@ export const SupportBotView: React.FC<SupportBotViewProps> = ({
   tickets,
   selectedTicket,
   presetOrderId = '',
+  openPastChatsKey = 0,
   onSelectTicket,
   onTicketUpdated,
   onOpenRaiseTicket,
 }) => {
-  const [showPreviousChats, setShowPreviousChats] = useState(false);
+  const [showPreviousChats, setShowPreviousChats] = useState(openPastChatsKey > 0);
   const [ticketSearch, setTicketSearch] = useState('');
+
+  useEffect(() => {
+    if (openPastChatsKey > 0) {
+      setShowPreviousChats(true);
+    }
+  }, [openPastChatsKey]);
 
   // Guided Clarification & Troubleshooting state
   const [category, setCategory] = useState('Refunds & Returns');

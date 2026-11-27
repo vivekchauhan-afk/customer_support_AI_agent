@@ -4,7 +4,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Ticket, Message, Order, User, UserRole, TicketStatus, SenderType
+from app.models import Ticket, Message, Order, Escalation, AuditLog, User, UserRole, TicketStatus, EscalationDecision, SenderType
 from app.schemas import TicketCreate, TicketResponse, TicketStatusUpdate, MessageCreate, MessageResponse
 from app.auth import get_current_user
 from app.pii import redact_pii, mask_name
@@ -114,8 +114,47 @@ def update_ticket_status(
     if current_user.role == UserRole.CUSTOMER.value and ticket.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Forbidden")
 
-    ticket.status = status_update.status
+    new_status = status_update.status.lower().strip()
+    valid_statuses = [s.value for s in TicketStatus]
+    if new_status not in valid_statuses:
+        raise HTTPException(status_code=400, detail=f"Status must be one of: {', '.join(valid_statuses)}")
+
+    ticket.status = new_status
     ticket.updated_at = datetime.datetime.utcnow()
+
+    safe_note = redact_pii(status_update.note.strip()) if status_update.note and status_update.note.strip() else ""
+    if safe_note:
+        sender = (
+            SenderType.SUPPORT_AGENT.value
+            if current_user.role in [UserRole.SUPPORT_AGENT.value, UserRole.ADMIN.value]
+            else SenderType.CUSTOMER.value
+        )
+        prefix = "[Closing Note] " if new_status in (TicketStatus.CLOSED.value, TicketStatus.RESOLVED.value) else f"[Status: {new_status}] "
+        db.add(Message(
+            ticket_id=ticket.id,
+            sender_type=sender,
+            content=f"{prefix}{safe_note}"
+        ))
+
+    # If staff closes or resolves a ticket that has a pending escalation, mark escalation updated too
+    if current_user.role in [UserRole.SUPPORT_AGENT.value, UserRole.ADMIN.value] and new_status in (TicketStatus.CLOSED.value, TicketStatus.RESOLVED.value):
+        escalations = db.query(Escalation).filter(Escalation.ticket_id == ticket.id).all()
+        for esc in escalations:
+            if esc.decision == EscalationDecision.PENDING.value:
+                esc.decision = EscalationDecision.APPROVED.value if new_status == TicketStatus.RESOLVED.value else EscalationDecision.REJECTED.value
+                esc.assigned_to = current_user.id
+            if safe_note:
+                esc.internal_note = safe_note
+            esc.updated_at = datetime.datetime.utcnow()
+
+        db.add(AuditLog(
+            event_type=f"ticket_{new_status}",
+            entity_id=ticket.id,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+            details={"status": new_status, "has_note": bool(safe_note)}
+        ))
+
     db.commit()
     db.refresh(ticket)
     return ticket
